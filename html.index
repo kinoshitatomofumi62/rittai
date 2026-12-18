@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D多面体ビューワー：正四面体2つ ／ 正四面体＋正八面体</title>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.85);
+            --text-color: #f8fafc;
+            --accent-blue: #38bdf8;
+            --accent-orange: #fb923c;
+            --accent-yellow: #facc15;
+            --border-color: rgba(255, 255, 255, 0.15);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #canvas-container {
+            flex-grow: 1;
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        /* UI Overlay */
+        .overlay {
+            position: absolute;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        header {
+            top: 20px;
+            left: 20px;
+            max-width: 450px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            padding: 16px 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+
+        h1 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            background: linear-gradient(to right, var(--accent-blue), var(--accent-orange));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .subtitle {
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin-bottom: 12px;
+        }
+
+        /* Controls Panel */
+        .controls-panel {
+            bottom: 20px;
+            left: 20px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 320px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 6px;
+        }
+
+        .btn {
+            flex: 1;
+            background: rgba(51, 65, 85, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-color);
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+        }
+
+        .btn:hover {
+            background: rgba(71, 85, 105, 1);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .btn.active {
+            background: var(--accent-blue);
+            color: #0f172a;
+            font-weight: bold;
+            border-color: var(--accent-blue);
+        }
+
+        .btn.active-orange {
+            background: var(--accent-orange);
+            color: #0f172a;
+            font-weight: bold;
+            border-color: var(--accent-orange);
+        }
+
+        .btn-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: rgba(51, 65, 85, 0.5);
+        }
+
+        .btn-toggle.active {
+            background: rgba(56, 189, 248, 0.25);
+            border-color: var(--accent-blue);
+            color: var(--accent-blue);
+        }
+
+        /* Info Card */
+        .info-panel {
+            top: 20px;
+            right: 20px;
+            width: 320px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        .info-title {
+            font-weight: bold;
+            font-size: 1rem;
+            margin-bottom: 8px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .stat-box {
+            background: rgba(15, 23, 42, 0.5);
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: #94a3b8;
+        }
+
+        .stat-value {
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        .color-legend {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 12px;
+            background: rgba(15, 23, 42, 0.3);
+            padding: 8px;
+            border-radius: 6px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.8rem;
+        }
+
+        .legend-color {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+        }
+
+        .desc-text {
+            color: #cbd5e1;
+            font-size: 0.8rem;
+        }
+
+        .highlight-box {
+            background: rgba(250, 204, 21, 0.1);
+            border-left: 3px solid var(--accent-yellow);
+            padding: 8px;
+            margin-top: 8px;
+            border-radius: 0 6px 6px 0;
+            font-size: 0.75rem;
+            color: #fef08a;
+        }
+
+        /* Instruction text */
+        .instruction {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(15, 23, 42, 0.6);
+            padding: 8px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: #94a3b8;
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        @media (max-width: 768px) {
+            body {
+                overflow: auto;
+            }
+            .overlay {
+                position: static;
+                width: 100%;
+                max-width: none;
+            }
+            #canvas-container {
+                height: 55vh;
+                min-height: 350px;
+            }
+            .overlay-container {
+                display: flex;
+                flex-direction: column;
+                padding: 12px;
+                gap: 10px;
+                background: var(--bg-color);
+            }
+            header, .controls-panel, .info-panel {
+                width: 100% !important;
+                max-width: none !important;
+                position: relative !important;
+                top: auto !important;
+                left: auto !important;
+                right: auto !important;
+                bottom: auto !important;
+            }
+            .instruction {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <!-- Header -->
+        <header class="overlay interactive">
+            <h1>3D多面体ビューワー</h1>
+            <div class="subtitle">正四面体をくっつけた立体の構造を観察する</div>
+        </header>
+
+        <!-- Controls -->
+        <div class="controls-panel overlay interactive">
+            <div style="font-size: 0.8rem; font-weight: bold; color: #94a3b8;">表示モード切り替え</div>
+            <div class="btn-group" id="mode-selector">
+                <button class="btn active" onclick="setMode('double-tetra')">正四面体×2</button>
+                <button class="btn" onclick="setMode('tetra-octa')">正四面体＋正八面体</button>
+                <button class="btn" onclick="setMode('compare')">並べて比較</button>
+            </div>
+
+            <div style="font-size: 0.8rem; font-weight: bold; color: #94a3b8; margin-top: 4px;">表示オプション</div>
+            <div class="btn-group">
+                <button id="btn-wireframe" class="btn btn-toggle" onclick="toggleWireframe()">
+                    <span>🕸️ ワイヤーフレーム</span>
+                </button>
+                <button id="btn-transparent" class="btn btn-toggle active" onclick="toggleTransparency()">
+                    <span>🔮 半透明</span>
+                </button>
+            </div>
+            <div class="btn-group">
+                <button id="btn-autorotate" class="btn btn-toggle active" onclick="toggleAutoRotate()">
+                    <span>🔄 自動回転 ON</span>
+                </button>
+                <button class="btn" onclick="resetCamera()">🏠 視点リセット</button>
+            </div>
+        </div>
+
+        <!-- Info Panel -->
+        <div class="info-panel overlay interactive" id="info-panel">
+            <!-- Content dynamic in JS -->
+        </div>
+
+        <!-- Instruction hint -->
+        <div class="instruction">
+            <span>🖱️ ドラッグで回転 / スクロールで拡大縮小 / 右ドラッグで移動</span>
+        </div>
+    </div>
+
+    <script>
+        // Data for Solids
+        const infoData = {
+            'double-tetra': {
+                title: "正四面体2つ（三角双錐 / デルタ六面体）",
+                vertices: "5",
+                faces: "6 (正三角形×6)",
+                edges: "9",
+                desc: "同じ大きさの正四面体2つを1つの面で貼り合わせた立体です。ジョンソンの立体（J11）やデルタ六面体としても知られます。<br><br>上下の頂点を結ぶ軸を中心に3回回転対称（120度回転で重なる）を持ちます。",
+                highlight: "中央の黄色い三角形が、2つの正四面体が共有している「くっついた面」です。"
+            },
+            'tetra-octa': {
+                title: "正四面体 ＋ 正八面体",
+                vertices: "7",
+                faces: "10 (正三角形×10) ※融合成形",
+                edges: "15",
+                desc: "正四面体（1辺a）と正八面体（1辺a）を1つの正三角形の面でくっつけた立体です。<br><br><b>驚きの性質：</b><br>正四面体の二面角（約70.53°）と正八面体の二面角（約109.47°）を足すと<b>ぴったり180°</b>になります！<br>そのため、接合部を挟んだ3組の三角形がそれぞれ平らにつながり、<b>3つのひし形面</b>を形成します。",
+                highlight: "接合部（黄色）の隣り合う面が完全に平ら（180°）になり、ひし形になっている点に注目してください！"
+            },
+            'compare': {
+                title: "2つの立体の比較",
+                vertices: "左: 5個 / 右: 7個",
+                faces: "左: 6面 / 右: 10面",
+                edges: "左: 9本 / 右: 15本",
+                desc: "<b>左：正四面体2つ（三角双錐）</b><br>上下対称な3角錐の合体。<br><br><b>右：正四面体＋正八面体</b><br>二面角の和が180°になるため、接合部の三角形同士が平ら（同一平面）になり、ひし形面が生まれます。これは空間充填（タイリング）の基本ユニットです。",
+                highlight: "どちらも黄色い三角形が「接合面」です。透かして内部の接合部を確認できます。"
+            }
+        };
+
+        // Setup Three.js
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+
+        // Camera
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.set(0, 2, 7);
+
+        // Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        // Controls
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 1.5;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight1.position.set(5, 10, 7);
+        scene.add(dirLight1);
+
+        const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.4);
+        dirLight2.position.set(-5, -3, -5);
+        scene.add(dirLight2);
+
+        const pointLight = new THREE.PointLight(0xffffff, 0.5, 20);
+        pointLight.position.set(0, 4, 0);
+        scene.add(pointLight);
+
+        // Grid / Floor subtly
+        const gridHelper = new THREE.GridHelper(20, 20, 0x334155, 0x1e293b);
+        gridHelper.position.y = -2.5;
+        scene.add(gridHelper);
+
+        // State
+        let currentMode = 'double-tetra';
+        let isWireframe = false;
+        let isTransparent = true;
+
+        // Colors
+        const COLOR_TETRA_TOP = 0x38bdf8; // Cyan/Blue
+        const COLOR_TETRA_BOTTOM = 0xfb923c;// Orange
+        const COLOR_OCTA = 0xf59e0b; // Amber Orange
+        const COLOR_SHARED_FACE = 0xfacc15; // Bright Yellow
+
+        // Group to hold models
+        const modelGroup = new THREE.Group();
+        scene.add(modelGroup);
+
+        // Geometry Helpers
+        const s = 1.8; // Edge length
+
+        function createTetrahedronVertices(edge, yOffset = 0, invert = false) {
+            const R = edge / Math.sqrt(3); // circumradius of equilateral triangle
+            const h = edge * Math.sqrt(2 / 3); // height of regular tetrahedron
+            const baseAngle = 0;
+            
+            // Base triangle on XZ plane
+            const p0 = new THREE.Vector3(R * Math.cos(baseAngle), yOffset, R * Math.sin(baseAngle));
+            const p1 = new THREE.Vector3(R * Math.cos(baseAngle + 2*Math.PI/3), yOffset, R * Math.sin(baseAngle + 2*Math.PI/3));
+            const p2 = new THREE.Vector3(R * Math.cos(baseAngle + 4*Math.PI/3), yOffset, R * Math.sin(baseAngle + 4*Math.PI/3));
+            
+            // Apex
+            const apexY = invert ? yOffset - h : yOffset + h;
+            const apex = new THREE.Vector3(0, apexY, 0);
+            
+            return { base: [p0, p1, p2], apex: apex };
+        }
+
+        // 1. Two Regular Tetrahedra Joined Face-to-Face
+        function createDoubleTetrahedron() {
+            const group = new THREE.Group();
+            const tetData = createTetrahedronVertices(s, 0, false);
+            const [p0, p1, p2] = tetData.base;
+            const topApex = tetData.apex;
+            const bottomApex = new THREE.Vector3(0, -s * Math.sqrt(2 / 3), 0);
+
+            const matTop = new THREE.MeshPhongMaterial({
+                color: COLOR_TETRA_TOP,
+                transparent: isTransparent,
+                opacity: isTransparent ? 0.75 : 1.0,
+                wireframe: isWireframe,
+                side: THREE.DoubleSide,
+                shininess: 80,
+                specular: 0x666666
+            });
+
+            const matBottom = new THREE.MeshPhongMaterial({
+                color: COLOR_TETRA_BOTTOM,
+                transparent: isTransparent,
+                opacity: isTransparent ? 0.75 : 1.0,
+                wireframe: isWireframe,
+                side: THREE.DoubleSide,
+                shininess: 80,
+                specular: 0x666666
+            });
+
+            const matShared = new THREE.MeshBasicMaterial({
+                color: COLOR_SHARED_FACE,
+                transparent: true,
+                opacity: 0.85,
+                side: THREE.DoubleSide,
+                wireframe: isWireframe
+            });
+
+            // Top Tetrahedron (3 faces)
+            const geomTop = new THREE.BufferGeometry();
+            const vertsTop = new Float32Array([
+                p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, topApex.x, topApex.y, topApex.z,
+                p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, topApex.x, topApex.y, topApex.z,
+                p2.x, p2.y, p2.z, p0.x, p0.y, p0.z, topApex.x, topApex.y, topApex.z,
+            ]);
+            geomTop.setAttribute('position', new THREE.BufferAttribute(vertsTop, 3));
+            geomTop.computeVertexNormals();
+            const meshTop = new THREE.Mesh(geomTop, matTop);
+            group.add(meshTop);
+
+            // Bottom Tetrahedron (3 faces)
+            const geomBottom = new THREE.BufferGeometry();
+            const vertsBottom = new Float32Array([
+                p1.x, p1.y, p1.z, p0.x, p0.y, p0.z, bottomApex.x, bottomApex.y, bottomApex.z,
+                p2.x, p2.y, p2.z, p1.x, p1.y, p1.z, bottomApex.x, bottomApex.y, bottomApex.z,
+                p0.x, p0.y, p0.z, p2.x, p2.y, p2.z, bottomApex.x, bottomApex.y, bottomApex.z,
+            ]);
+            geomBottom.setAttribute('position', new THREE.BufferAttribute(vertsBottom, 3));
+            geomBottom.computeVertexNormals();
+            const meshBottom = new THREE.Mesh(geomBottom, matBottom);
+            group.add(meshBottom);
+
+            // Shared Face (Middle triangular boundary)
+            const geomShared = new THREE.BufferGeometry();
+            const vertsShared = new Float32Array([
+                p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z
+            ]);
+            geomShared.setAttribute('position', new THREE.BufferAttribute(vertsShared, 3));
+            geomShared.computeVertexNormals();
+            const meshShared = new THREE.Mesh(geomShared, matShared);
+            group.add(meshShared);
+
+            // Edge Wireframes / Borders
+            const edgeColor = 0xffffff;
+            const edgesTop = new THREE.EdgesGeometry(geomTop);
+            const lineTop = new THREE.LineSegments(edgesTop, new THREE.LineBasicMaterial({ color: 0x93c5fd, linewidth: 2 }));
+            group.add(lineTop);
+
+            const edgesBottom = new THREE.EdgesGeometry(geomBottom);
+            const lineBottom = new THREE.LineSegments(edgesBottom, new THREE.LineBasicMaterial({ color: 0xfdba74, linewidth: 2 }));
+            group.add(lineBottom);
+
+            // Highlight Shared Interface edge
+            const edgesShared = new THREE.EdgesGeometry(geomShared);
+            const lineShared = new THREE.LineSegments(edgesShared, new THREE.LineBasicMaterial({ color: COLOR_SHARED_FACE, linewidth: 3 }));
+            group.add(lineShared);
+
+            // Add vertices spheres
+            const sphereGeom = new THREE.SphereGeometry(0.06, 16, 16);
+            const sphereMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+            [p0, p1, p2, topApex, bottomApex].forEach(v => {
+                const sMesh = new THREE.Mesh(sphereGeom, sphereMat);
+                sMesh.position.copy(v);
+                group.add(sMesh);
+            });
+
+            return group;
+        }
+
+        // 2. Regular Tetrahedron + Regular Octahedron Joined Face-to-Face
+        function createTetraOctahedron() {
+            const group = new THREE.Group();
+            
+            // Shared base face at y = 0
+            const R = s / Math.sqrt(3);
+            const p0 = new THREE.Vector3(R, 0, 0);
+            const p1 = new THREE.Vector3(R * Math.cos(2*Math.PI/3), 0, R * Math.sin(2*Math.PI/3));
+            const p2 = new THREE.Vector3(R * Math.cos(4*Math.PI/3), 0, R * Math.sin(4*Math.PI/3));
+
+            // Top tetrahedron apex
+            const hTet = s * Math.sqrt(2 / 3);
+            const topApex = new THREE.Vector3(0, hTet, 0);
+
+            // Octahedron opposite face (parallel, inverted, at distance hOct = s * sqrt(2/3))
+            const hOct = s * Math.sqrt(2 / 3);
+            const pD = new THREE.Vector3(-2*R, -hOct, 0);
+            const pE = new THREE.Vector3(-2*R * Math.cos(2*Math.PI/3), -hOct, -s);
+            const pF = new THREE.Vector3(-2*R * Math.cos(2*Math.PI/3), -hOct, s);
+
+            const matTet = new THREE.MeshPhongMaterial({
+                color: COLOR_TETRA_TOP,
+                transparent: isTransparent,
+                opacity: isTransparent ? 0.75 : 1.0,
+                wir
